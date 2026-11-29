@@ -294,11 +294,14 @@ describe("WorkspaceGatePage", () => {
     await user.click(screen.getByRole("button", { name: "HTML 문서" }));
 
     expect(await screen.findByRole("region", { name: "HTML 편집기" })).not.toBeNull();
-    expect(screen.getByText("외부 이미지를 불러오면 이미지 서버에 현재 사용자의 IP가 전달될 수 있습니다.")).not.toBeNull();
     const preview = screen.getByTitle<HTMLIFrameElement>("HTML 문서 미리보기");
-    expect(preview.getAttribute("sandbox")).toBe("");
+    expect(preview.getAttribute("sandbox")).toBe("allow-scripts");
     expect(preview.getAttribute("referrerpolicy")).toBe("no-referrer");
     await waitFor(() => expect(preview.srcdoc).toContain("https://example.com/photo.jpg"));
+
+    expect(screen.queryByRole("button", { name: "스크립트 실행 허용" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "HTML 문서 메뉴" }));
+    expect(screen.queryByRole("menuitem", { name: "스크립트 실행 허용" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "HTML 내보내기" }));
     expect(downloadHtml).toHaveBeenCalledWith('<img src="https://example.com/photo.jpg">', "HTML 문서");

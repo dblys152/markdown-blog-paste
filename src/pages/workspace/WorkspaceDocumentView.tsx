@@ -1,4 +1,4 @@
-import type { KeyboardEvent, PointerEvent } from "react";
+import { type KeyboardEvent, type PointerEvent } from "react";
 import type { PageType } from "../../features/workspace/api";
 import { pageTypeName } from "../../features/workspace/page-type-presentation";
 import { bindMarkdownPreviewNavigation } from "../../features/workspace/markdown-preview-navigation";
@@ -197,7 +197,7 @@ function PreviewPane({
       onDoubleClick={onDividerReset}
     ><span aria-hidden="true">⠿</span></div>
 
-    <section className={`workspace-preview${pageType === "HTML" ? " is-html-preview" : ""}`} aria-labelledby="workspace-preview-title">
+    <section className="workspace-preview" aria-labelledby="workspace-preview-title">
       <div className="workspace-preview-heading">
         <strong id="workspace-preview-title">미리보기</strong>
         {pageType === "MARKDOWN" && (
@@ -219,14 +219,10 @@ function PreviewPane({
           </div>
         )}
       </div>
-      {pageType === "HTML" && (
-        <p className="workspace-external-resource-note">
-          외부 이미지를 불러오면 이미지 서버에 현재 사용자의 IP가 전달될 수 있습니다.
-        </p>
-      )}
       <iframe
+        key={pageType}
         title={`${title} 미리보기`}
-        sandbox={pageType === "MARKDOWN" ? "allow-same-origin" : ""}
+        sandbox={pageType === "MARKDOWN" ? "allow-same-origin" : "allow-scripts"}
         referrerPolicy="no-referrer"
         srcDoc={pageType === "HTML" ? htmlPreviewDocument : (result?.fullHtml ?? "")}
         onLoad={(event) => {
