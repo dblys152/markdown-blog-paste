@@ -32,6 +32,7 @@ import { measureAsync } from "../../shared/performance/measureAsync";
 import { exportWorkspacePages, WorkspacePageExportError } from "../../features/workspace/page-export";
 import { useConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { WorkspaceDocumentView } from "./WorkspaceDocumentView";
+import { WorkspacePageTitle } from "./WorkspacePageTitle";
 import { useGuestDraftPersistence } from "./useGuestDraftPersistence";
 import { useHtmlPreviewDocument } from "./useHtmlPreviewDocument";
 import { useMarkdownConversion } from "./useMarkdownConversion";
@@ -842,7 +843,7 @@ export function WorkspaceGatePage() {
             />
             {isExportSelecting ? (
               <label className="workspace-page-select workspace-export-choice" htmlFor={`workspace-export-page-${page.id}`}>
-                <span>{page.title}</span>
+                <WorkspacePageTitle title={page.title} />
               </label>
             ) : renamingPageId === page.id ? (
               <input
@@ -863,7 +864,7 @@ export function WorkspaceGatePage() {
                 type="button"
               className="workspace-page-select"
               >
-                <span>{page.title}</span>
+                <WorkspacePageTitle title={page.title} />
                 {hasChildren && <span className="workspace-page-child-count" aria-hidden="true">{childCount}</span>}
               </button>
             )}
@@ -950,7 +951,7 @@ export function WorkspaceGatePage() {
                 }}
               />
               <button type="button" className="workspace-page-select">
-                <span>{page.title}</span>
+                <WorkspacePageTitle title={page.title} />
                 {hasChildren && <span className="workspace-page-child-count" aria-hidden="true">{childCount}</span>}
               </button>
               {isRoot && (

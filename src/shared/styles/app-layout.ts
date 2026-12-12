@@ -329,6 +329,8 @@ export const APP_LAYOUT_CSS = `
 .workspace-page-select { position: relative; display: flex; min-width: 0; gap: 6px; align-items: center; overflow: visible; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .workspace-page-select:hover, .workspace-page-select:active { border-color: transparent; box-shadow: none; transform: none; }
 .workspace-page-select > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-page-title-tooltip { position: fixed; z-index: 30; max-width: min(300px, calc(100vw - 32px)); padding: 6px 8px; border-radius: 5px; background: #202938; color: #fff; font-size: 11px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 6px 18px rgba(15, 23, 42, .2); animation: workspace-page-title-tooltip-in .1s ease .12s both; }
+@keyframes workspace-page-title-tooltip-in { from { opacity: 0; } to { opacity: 1; } }
 .workspace-page-child-count { display: inline-grid; min-width: 18px; height: 18px; margin-left: auto; flex: 0 0 auto; padding: 0 5px; place-items: center; border-radius: 999px; background: #e8ebf1; color: #667085; font-size: 10px; font-weight: 750; line-height: 18px; }
 .workspace-page-item.is-active .workspace-page-child-count { background: #dce3ff; color: #2949df; }
 .workspace-page-actions { position: relative; display: flex; opacity: 0; }
