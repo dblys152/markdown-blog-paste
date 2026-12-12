@@ -21,6 +21,22 @@ function sortedSiblings(pages: WorkspacePageListItem[], parentId: string | null,
     .sort((left, right) => left.sort_order - right.sort_order || left.id.localeCompare(right.id));
 }
 
+export function collectPageBranchIds(pages: readonly WorkspacePageListItem[], rootId: string): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const page of pages) {
+    if (page.parent_id === null) continue;
+    const siblings = children.get(page.parent_id) ?? [];
+    siblings.push(page.id);
+    children.set(page.parent_id, siblings);
+  }
+
+  const ids = new Set([rootId]);
+  for (const id of ids) {
+    for (const childId of children.get(id) ?? []) ids.add(childId);
+  }
+  return ids;
+}
+
 export function resolvePageMoveDestination(
   pages: WorkspacePageListItem[],
   draggedId: string,

@@ -24,10 +24,12 @@ import {
 } from "../../features/workspace/page-type-presentation";
 import {
   countDirectChildPages,
+  collectPageBranchIds,
   resolvePageMoveDestination,
   type DropPlacement,
 } from "../../features/workspace/page-tree";
 import { measureAsync } from "../../shared/performance/measureAsync";
+import { exportWorkspacePages, WorkspacePageExportError } from "../../features/workspace/page-export";
 import { useConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { WorkspaceDocumentView } from "./WorkspaceDocumentView";
 import { useGuestDraftPersistence } from "./useGuestDraftPersistence";
@@ -157,6 +159,11 @@ export function WorkspaceGatePage() {
     ? location.state.selectedPageId
     : null;
   const [pages, setPages] = useState<WorkspacePageListItem[]>([]);
+  const [exportSelection, setExportSelection] = useState<ReadonlySet<string> | null>(null);
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const isExportSelecting = exportSelection !== null;
+  const isExporting = exportProgress !== null;
+  const exportCount = pages.filter((page) => exportSelection?.has(page.id)).length;
   const [trashedPages, setTrashedPages] = useState<TrashedWorkspacePage[]>([]);
   const [selectedTrashedPageId, setSelectedTrashedPageId] = useState<string | null>(null);
   const [sidebarView, setSidebarView] = useState<"pages" | "trash">("pages");
@@ -743,6 +750,20 @@ export function WorkspaceGatePage() {
     movePage(draggedPageId, destination);
   };
 
+  const confirmPageExport = async () => {
+    if (!exportSelection || !exportCount || isExporting) return;
+    setExportProgress(0);
+    try {
+      await exportWorkspacePages(pages, exportSelection, setExportProgress);
+      setExportSelection(null);
+      showToast("다운로드를 시작했습니다.");
+    } catch (error) {
+      showToast(error instanceof WorkspacePageExportError ? error.message : "페이지를 내보내지 못했습니다.");
+    } finally {
+      setExportProgress(null);
+    }
+  };
+
   const renderPageTree = (parentId: string | null, depth = 0): ReactNode => {
     return pages
       .filter((page) => page.parent_id === parentId)
@@ -755,10 +776,13 @@ export function WorkspaceGatePage() {
           <div key={page.id} className="workspace-page-node">
           <div
             className={`workspace-page-item ${page.id === selectedPageId ? "is-active" : ""} ${draggedPageId === page.id ? "is-dragging" : ""} ${dropHint?.pageId === page.id ? `drop-${dropHint.placement}` : ""}`}
-            style={{ paddingLeft: `${16 + Math.min(depth, 6) * 16}px` }}
-            draggable
-            onMouseEnter={() => prefetchPageContent(page)}
-            onClick={() => selectPage(page)}
+            style={{
+              paddingLeft: `${16 + Math.min(depth, 6) * 16}px`,
+              gridTemplateColumns: isExportSelecting ? "auto 22px minmax(0, 1fr)" : undefined,
+            }}
+            draggable={!isExportSelecting}
+            onMouseEnter={isExportSelecting ? undefined : () => prefetchPageContent(page)}
+            onClick={isExportSelecting ? undefined : () => selectPage(page)}
             onDragStart={(event) => {
               setOpenPageMenuId(null);
               event.dataTransfer.effectAllowed = "move";
@@ -781,6 +805,27 @@ export function WorkspaceGatePage() {
             }}
             onDrop={(event) => handlePageDrop(event, page)}
           >
+            {isExportSelecting && (
+              <input
+                id={`workspace-export-page-${page.id}`}
+                className="workspace-export-checkbox"
+                type="checkbox"
+                checked={exportSelection.has(page.id)}
+                disabled={isExporting}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  const branchIds = collectPageBranchIds(pages, page.id);
+                  setExportSelection((current) => {
+                    const next = new Set(current);
+                    for (const id of branchIds) {
+                      if (checked) next.add(id);
+                      else next.delete(id);
+                    }
+                    return next;
+                  });
+                }}
+              />
+            )}
             <PageTreeIcon
               pageTitle={page.title}
               pageType={page.type}
@@ -795,7 +840,11 @@ export function WorkspaceGatePage() {
                 });
               }}
             />
-            {renamingPageId === page.id ? (
+            {isExportSelecting ? (
+              <label className="workspace-page-select workspace-export-choice" htmlFor={`workspace-export-page-${page.id}`}>
+                <span>{page.title}</span>
+              </label>
+            ) : renamingPageId === page.id ? (
               <input
                 className="workspace-page-rename-input"
                 aria-label={`${page.title} 이름 변경`}
@@ -818,7 +867,7 @@ export function WorkspaceGatePage() {
                 {hasChildren && <span className="workspace-page-child-count" aria-hidden="true">{childCount}</span>}
               </button>
             )}
-            <div
+            {!isExportSelecting && <div
               className={`workspace-page-actions ${openPageMenuId === page.id ? "is-menu-open" : ""}`}
               onClick={(event) => event.stopPropagation()}
             >
@@ -856,7 +905,7 @@ export function WorkspaceGatePage() {
                   }}>휴지통</button>
                 </div>
               )}
-            </div>
+            </div>}
           </div>
           {isExpanded && hasChildren && renderPageTree(page.id, depth + 1)}
         </div>
@@ -953,6 +1002,8 @@ export function WorkspaceGatePage() {
     draggedPageId,
     dropHint,
     expandedPageIds,
+    exportSelection,
+    isExporting,
     openPageMenuId,
     openPageMenuUpward,
     pages,
@@ -1124,7 +1175,7 @@ export function WorkspaceGatePage() {
           ) : (
             <>
               <strong>내 기록장</strong>
-              {isAuthenticated && sidebarView === "pages" && (
+              {isAuthenticated && sidebarView === "pages" && !isExportSelecting && (
                 <button type="button" aria-label="페이지 검색" onClick={() => setIsSearchOpen(true)}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                     <circle cx="11" cy="11" r="7" />
@@ -1146,13 +1197,32 @@ export function WorkspaceGatePage() {
               if (selectedPage) void selectPage(selectedPage);
             }}>←</button>
           ) : isAuthenticated ? (
-            <button
-              type="button"
-              className="workspace-root-page-add"
-              aria-label="새 페이지 추가"
-              data-tooltip="페이지 추가"
-              onClick={() => void addPage()}
-            >+</button>
+            <div className="workspace-pages-controls">
+              <button
+                type="button"
+                className="workspace-root-page-export"
+                aria-label="기록장 페이지 내보내기"
+                data-tooltip="기록장 페이지 내보내기"
+                disabled={pages.length === 0 || isExportSelecting}
+                onClick={() => {
+                  setIsSearchOpen(false);
+                  setOpenPageMenuId(null);
+                  setExportSelection(new Set());
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3v12m-5-5 5 5 5-5M5 20h14" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="workspace-root-page-add"
+                aria-label="새 페이지 추가"
+                data-tooltip="페이지 추가"
+                disabled={isExportSelecting}
+                onClick={() => void addPage()}
+              >+</button>
+            </div>
           ) : (
             <Link
               to="/login"
@@ -1236,7 +1306,15 @@ export function WorkspaceGatePage() {
           </section>
         )}
 
-        {isAuthenticated && sidebarView === "pages" && (
+        {isAuthenticated && sidebarView === "pages" && isExportSelecting && (
+          <div className="workspace-export-footer">
+            <button type="button" disabled={isExporting} onClick={() => setExportSelection(null)}>취소</button>
+            <button type="button" disabled={isExporting || exportCount === 0} onClick={() => void confirmPageExport()}>
+              {isExporting ? `내보내는 중 (${exportProgress}/${exportCount})` : `${exportCount}개 내보내기`}
+            </button>
+          </div>
+        )}
+        {isAuthenticated && sidebarView === "pages" && !isExportSelecting && (
           <button type="button" className="workspace-trash-button" onClick={() => void openTrash()}>
             <span aria-hidden="true">♲</span> 휴지통
           </button>

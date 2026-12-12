@@ -306,6 +306,31 @@ describe("WorkspaceGatePage", () => {
     await user.click(screen.getByRole("button", { name: "HTML 내보내기" }));
     expect(downloadHtml).toHaveBeenCalledWith('<img src="https://example.com/photo.jpg">', "HTML 문서");
     expect(screen.getByText("HTML 파일 다운로드를 시작했습니다.")).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "기록장 페이지 내보내기" }));
+    await user.click(screen.getByRole("checkbox", { name: "HTML 문서" }));
+    await user.click(screen.getByRole("checkbox", { name: "PDF 문서" }));
+    expect(screen.getByRole("button", { name: "2개 내보내기" })).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("checkbox", { name: "HTML 문서" })).toBeNull();
+  });
+
+  it("내보내기에서 상위 페이지를 체크하거나 해제하면 접힌 모든 하위 페이지도 반영한다", async () => {
+    useAuth.mockReturnValue({ status: "authenticated", user: { id: "1", email_verified: true } });
+    listWorkspacePages.mockResolvedValue([
+      { id: "10", owner_id: "1", title: "상위", parent_id: null, sort_order: 0 },
+      { id: "20", owner_id: "1", title: "하위", parent_id: "10", sort_order: 0 },
+      { id: "30", owner_id: "1", title: "손자", parent_id: "20", sort_order: 0 },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("button", { name: "상위", exact: true });
+    await user.click(screen.getByRole("button", { name: "기록장 페이지 내보내기" }));
+    expect(screen.queryByRole("checkbox", { name: "손자" })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "상위" }));
+    expect(screen.getByRole("button", { name: "3개 내보내기" })).not.toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "상위" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "0개 내보내기" }).disabled).toBe(true);
   });
 
   it("메모 페이지는 Markdown 변환과 미리보기 없이 전체 너비 편집기로 표시한다", async () => {
