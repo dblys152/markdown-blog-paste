@@ -715,6 +715,32 @@ describe("WorkspaceGatePage", () => {
     }));
   });
 
+  it("일괄 가져오기는 같은 부모 아래에 추가하고 실패한 파일만 재시도한다", async () => {
+    useAuth.mockReturnValue({ status: "authenticated", user: { id: "1", email_verified: true } });
+    listWorkspacePages.mockResolvedValue([
+      { id: "1", owner_id: "1", title: "프로젝트", parent_id: null, sort_order: 0 },
+    ]);
+    createPdfWorkspacePage.mockRejectedValueOnce(new Error("upload failed"));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "프로젝트 하위 페이지 추가" }));
+    expect(screen.getByLabelText("제목")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "파일 일괄 가져오기" }));
+    expect(screen.getByLabelText("제목").closest("[hidden]")).not.toBeNull();
+    const memo = new File(["메모"], "회의.txt");
+    Object.defineProperty(memo, "text", { value: async () => "메모" });
+    const pdf = new File(["%PDF-1.7"], "자료.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText(/파일 선택/), [memo, pdf]);
+    expect(screen.getByText("2개 선택됨")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "2개 페이지 추가" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("1개 생성, 1개 실패");
+    expect(createWorkspacePage).toHaveBeenCalledWith({ title: "회의", content: "메모", type: "MEMO", parent_id: "1" });
+    await user.click(screen.getByRole("button", { name: "1개 페이지 추가" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "새 페이지" })).toBeNull());
+    expect(createWorkspacePage).toHaveBeenCalledTimes(1);
+    expect(createPdfWorkspacePage).toHaveBeenLastCalledWith({ title: "자료", file: pdf, parent_id: "1" });
+  });
+
   it("페이지 가운데에 드롭하면 하위 페이지로 이동한다", async () => {
     useAuth.mockReturnValue({ status: "authenticated", user: { id: "1", email_verified: true } });
     listWorkspacePages.mockResolvedValue([

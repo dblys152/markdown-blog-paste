@@ -32,6 +32,16 @@ import { measureAsync } from "../../shared/performance/measureAsync";
 import { exportWorkspacePages, WorkspacePageExportError } from "../../features/workspace/page-export";
 import { useConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { WorkspaceDocumentView } from "./WorkspaceDocumentView";
+import {
+  IMPORT_FILE_ACCEPT,
+  MAX_BATCH_IMPORT_MB,
+  MAX_PDF_IMPORT_MB,
+  MAX_TEXT_IMPORT_MB,
+  MIB,
+  importFileType,
+  importWorkspaceFile,
+  validateImportFiles,
+} from "../../features/workspace/page-import";
 import { WorkspacePageTitle } from "./WorkspacePageTitle";
 import { useGuestDraftPersistence } from "./useGuestDraftPersistence";
 import { useHtmlPreviewDocument } from "./useHtmlPreviewDocument";
@@ -187,6 +197,10 @@ export function WorkspaceGatePage() {
   const [renameTitle, setRenameTitle] = useState("");
   const [createDialog, setCreateDialog] = useState<{ parentId: string | null } | null>(null);
   const [newPageType, setNewPageType] = useState<PageType>("MARKDOWN");
+  const [createMode, setCreateMode] = useState<"single" | "batch">("single");
+  const [importFiles, setImportFiles] = useState<File[]>([]);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importProgress, setImportProgress] = useState(0);
   const [newPageTitle, setNewPageTitle] = useState("");
   const [newPageFile, setNewPageFile] = useState<File | null>(null);
   const [newPageTitleEdited, setNewPageTitleEdited] = useState(false);
@@ -434,6 +448,9 @@ export function WorkspaceGatePage() {
 
   const addPage = useCallback(async (parentId: string | null = null) => {
     setCreateDialog({ parentId });
+    setCreateMode("single");
+    setImportFiles([]);
+    setImportError(null);
     setNewPageType("MARKDOWN");
     setNewPageTitle("");
     setNewPageFile(null);
@@ -450,7 +467,7 @@ export function WorkspaceGatePage() {
         : newPageType === "HTML"
           ? extension === "html" || extension === "htm"
           : extension === "pdf";
-      const maxBytes = newPageType === "PDF" ? 20 * 1024 * 1024 : 5 * 1024 * 1024;
+      const maxBytes = (newPageType === "PDF" ? MAX_PDF_IMPORT_MB : MAX_TEXT_IMPORT_MB) * MIB;
       if (!validExtension) {
         showToast("선택한 페이지 타입에 맞는 파일을 선택해 주세요.");
         return;
@@ -491,6 +508,42 @@ export function WorkspaceGatePage() {
       setIsCreatingPage(false);
     }
   }, [cachePageContent, createDialog, newPageFile, newPageTitle, newPageType, selectPage, showToast]);
+
+  const submitFileImport = async () => {
+    if (!createDialog || !importFiles.length || isCreatingPage) return;
+    const validationError = validateImportFiles(importFiles);
+    if (validationError) {
+      setImportError(validationError);
+      return;
+    }
+    const { parentId } = createDialog;
+    const failed: File[] = [];
+    setIsCreatingPage(true);
+    setImportError(null);
+    setImportProgress(0);
+    try {
+      for (const [index, file] of importFiles.entries()) {
+        try {
+          const created = await importWorkspaceFile(file, parentId);
+          cachePageContent(created.id, created.contents);
+          setPages((current) => [...current, created]);
+        } catch {
+          failed.push(file);
+        }
+        setImportProgress(index + 1);
+      }
+      const completed = importFiles.length - failed.length;
+      if (completed && parentId !== null) setExpandedPageIds((current) => new Set(current).add(parentId));
+      setImportFiles(failed);
+      if (failed.length) setImportError(`${completed}개 생성, ${failed.length}개 실패. 아래 파일을 다시 시도할 수 있습니다.`);
+      else {
+        setCreateDialog(null);
+        showToast(`${completed}개 페이지를 만들었습니다.`);
+      }
+    } finally {
+      setIsCreatingPage(false);
+    }
+  };
 
   const removePage = useCallback(async (page: WorkspacePageListItem) => {
     const hasChildren = pages.some((candidate) => candidate.parent_id === page.id);
@@ -1356,16 +1409,23 @@ export function WorkspaceGatePage() {
       />
       {createDialog && (
         <div className="confirm-dialog-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setCreateDialog(null);
+          if (!isCreatingPage && event.target === event.currentTarget) setCreateDialog(null);
         }}>
           <form className="page-create-dialog" role="dialog" aria-modal="true" aria-labelledby="page-create-title" onSubmit={(event) => {
             event.preventDefault();
-            void submitNewPage();
+            if (isCreatingPage) return;
+            if (createMode === "batch") void submitFileImport();
+            else void submitNewPage();
           }}>
             <div className="account-dialog-heading">
               <div><span>내 기록장</span><h2 id="page-create-title">새 페이지</h2></div>
-              <button type="button" aria-label="닫기" onClick={() => setCreateDialog(null)}>×</button>
+              <button type="button" aria-label="닫기" disabled={isCreatingPage} onClick={() => setCreateDialog(null)}>×</button>
             </div>
+            <div className="page-create-modes" role="group" aria-label="페이지 추가 방식">
+              <button type="button" aria-pressed={createMode === "single"} disabled={isCreatingPage} onClick={() => setCreateMode("single")}>페이지 추가</button>
+              <button type="button" aria-pressed={createMode === "batch"} disabled={isCreatingPage} onClick={() => setCreateMode("batch")}>파일 일괄 가져오기</button>
+            </div>
+            <div className="page-create-single" hidden={createMode !== "single"}>
             <fieldset className="page-type-cards">
               <legend>페이지 타입</legend>
               {PAGE_TYPE_OPTIONS.map((type) => (
@@ -1392,12 +1452,64 @@ export function WorkspaceGatePage() {
                   setNewPageFile(file);
                   if (file && !newPageTitleEdited) setNewPageTitle(file.name.replace(/\.[^.]+$/, ""));
                 }} />
-                <small>{newPageType === "PDF" ? "최대 20MB" : "최대 5MB"}</small>
+                <small>최대 {newPageType === "PDF" ? MAX_PDF_IMPORT_MB : MAX_TEXT_IMPORT_MB}MB</small>
               </label>
             )}
+            </div>
+            {createMode === "batch" && <div className="page-create-import">
+              <small className="page-create-import-location">
+                생성 위치 {createDialog.parentId === null
+                  ? "내 기록장 최상위"
+                  : `‘${pages.find((page) => page.id === createDialog.parentId)?.title ?? "선택한 페이지"}’ 하위`}
+              </small>
+              <label className="page-create-field">파일 선택
+                <input className="page-create-import-input" aria-label="파일 선택" type="file" multiple accept={IMPORT_FILE_ACCEPT} disabled={isCreatingPage} onChange={(event) => {
+                  const files = [...importFiles, ...Array.from(event.currentTarget.files ?? [])];
+                  event.currentTarget.value = "";
+                  const error = validateImportFiles(files);
+                  setImportError(error);
+                  if (!error) setImportFiles(files);
+                }} />
+                <span className="page-create-import-picker" aria-hidden="true">
+                  <span>{importFiles.length ? "파일 더 선택" : "파일 고르기"}</span>
+                  {importFiles.length > 0 && <small>{importFiles.length}개 선택됨</small>}
+                </span>
+                <small>최대 10개 · 총 {MAX_BATCH_IMPORT_MB}MB · PDF 각각 {MAX_PDF_IMPORT_MB}MB · 텍스트 각각 {MAX_TEXT_IMPORT_MB}MB</small>
+              </label>
+              {importFiles.length > 0 && (
+                <ul className="page-create-import-files" aria-label="선택한 파일">
+                  {importFiles.map((file, index) => (
+                    <li key={index}>
+                      <PageTypeIcon pageType={importFileType(file)} className="workspace-login-page-type-icon" accessible />
+                      <span>{file.name}</span>
+                      <button type="button" disabled={isCreatingPage} aria-label={`${file.name} 제외`} onClick={() => {
+                        setImportFiles((current) => current.filter((_, itemIndex) => itemIndex !== index));
+                        setImportError(null);
+                      }}>×</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {importError && <p role="alert">{importError}</p>}
+              <div className="page-create-field">
+                <span id="page-import-types">지원 페이지 타입</span>
+                <div className="workspace-login-page-types" role="group" aria-labelledby="page-import-types">
+                  {PAGE_TYPE_OPTIONS.map((type) => (
+                    <span key={type}>
+                      <PageTypeIcon pageType={type} className="workspace-login-page-type-icon" />
+                      <strong>{pageTypeName(type)}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>}
             <div className="save-dialog-actions">
-              <button type="button" onClick={() => setCreateDialog(null)}>취소</button>
-              <button type="submit" className="is-primary" disabled={isCreatingPage || !newPageTitle.trim() || (newPageType === "PDF" && !newPageFile)}>추가</button>
+              <button type="button" disabled={isCreatingPage} onClick={() => setCreateDialog(null)}>취소</button>
+              <button type="submit" className="is-primary" disabled={isCreatingPage || (createMode === "batch"
+                ? !importFiles.length
+                : !newPageTitle.trim() || (newPageType === "PDF" && !newPageFile))}>
+                {createMode === "single" ? "추가" : isCreatingPage ? `가져오는 중 (${importProgress}/${importFiles.length})` : `${importFiles.length}개 페이지 추가`}
+              </button>
             </div>
           </form>
         </div>

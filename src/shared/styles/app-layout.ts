@@ -521,6 +521,22 @@ export const APP_LAYOUT_CSS = `
 .page-create-field input { min-height: 42px; padding: 8px 11px; border: 1px solid #d8dde6; border-radius: 7px; background: #fff; color: #1f2937; font: inherit; font-weight: 500; }
 .page-create-field input:focus { border-color: #637df2; outline: 2px solid #e5e9ff; }
 .page-create-field small { color: #667085; font-size: 11px; font-weight: 600; }
+.page-create-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; }
+.page-create-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 8px; background: #f1f4f9; }
+.page-create-modes button { min-height: 36px; border: 0; border-radius: 6px; background: transparent; color: #475467; font: inherit; font-size: 13px; cursor: pointer; }
+.page-create-modes button[aria-pressed="true"] { background: #fff; color: #2949df; font-weight: 700; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+.page-create-single:not([hidden]) { display: contents; }
+.page-create-import { display: grid; gap: 14px; min-width: 0; }
+.page-create-import-location { color: #667085; font-size: 12px; overflow-wrap: anywhere; }
+.page-create-field .page-create-import-input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; clip-path: inset(50%); }
+.page-create-import-picker { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 11px; border: 1px solid #d8dde6; border-radius: 7px; cursor: pointer; }
+.page-create-import-input:focus-visible + .page-create-import-picker { border-color: #637df2; outline: 2px solid #e5e9ff; }
+.page-create-import-input:disabled + .page-create-import-picker { opacity: .5; cursor: default; }
+.page-create-import-files { display: grid; gap: 4px; max-height: 180px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.page-create-import-files li { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; background: #f7f8fb; font-size: 13px; }
+.page-create-import-files li span { overflow-wrap: anywhere; }
+.page-create-import-files button { border: 0; background: transparent; color: #475467; font-size: 18px; cursor: pointer; }
+.page-create-import [role="alert"] { margin: 0; color: #b42318; font-size: 13px; }
 .workspace-page-select { display: flex; min-width: 0; align-items: center; }
 .workspace-external-resource-note { margin: 0; padding: 7px 14px; border-bottom: 1px solid #eef0f4; background: #fffaf0; color: #9a6700; font-size: 11px; line-height: 1.45; }
 .workspace-pdf-viewer { grid-column: 2 / -1; }
