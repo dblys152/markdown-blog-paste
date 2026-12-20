@@ -75,6 +75,30 @@ class SqlAlchemyPageRepository:
         for page in pages:
             await self.update(page)
 
+    async def trash_branch(self, page_id: TSID, owner_id: TSID, deleted_at: datetime) -> bool:
+        active_owner_pages = (
+            PageModel.owner_id == owner_id.value,
+            PageModel.deleted_at.is_(None),
+        )
+        branch = (
+            select(PageModel.id)
+            .where(PageModel.id == page_id.value, *active_owner_pages)
+            .cte("page_branch", recursive=True)
+        )
+        branch = branch.union(
+            select(PageModel.id)
+            .join(branch, PageModel.parent_id == branch.c.id)
+            .where(*active_owner_pages)
+        )
+        statement = (
+            update(PageModel)
+            .where(PageModel.id.in_(select(branch.c.id)), *active_owner_pages)
+            .values(deleted_at=deleted_at, updated_at=deleted_at)
+            .returning(PageModel.id)
+        )
+        result = await self._session.execute(statement)
+        return result.first() is not None
+
     async def delete(self, page: Page) -> None:
         statement = delete(PageModel).where(
             PageModel.id == page.id.value,

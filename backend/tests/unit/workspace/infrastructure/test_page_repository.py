@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from sqlalchemy.dialects import postgresql
 
 from md2blog.modules.workspace.domain.commands import CreatePageCommand
@@ -17,6 +19,9 @@ class RecordingSession:
 class EmptyResult:
     def all(self) -> list[object]:
         return []
+
+    def first(self) -> None:
+        return None
 
 
 class QueryRecordingSession(RecordingSession):
@@ -55,3 +60,26 @@ async def test_find_children_locks_only_pages_side_of_outer_join() -> None:
     assert statement is not None
     sql = str(statement.compile(dialect=postgresql.dialect()))  # type: ignore[union-attr]
     assert "FOR UPDATE OF pages" in sql
+
+
+async def test_trash_branch_uses_one_recursive_metadata_update() -> None:
+    session = QueryRecordingSession()
+    repository = SqlAlchemyPageRepository(session)  # type: ignore[arg-type]
+
+    found = await repository.trash_branch(TSID(2), TSID(1), datetime(2026, 1, 1, tzinfo=UTC))
+
+    assert not found
+    assert len(session.events) == 1
+    statement = session.events[0][1]
+    assert statement is not None
+    sql = str(statement.compile(dialect=postgresql.dialect()))  # type: ignore[union-attr]
+    assert "WITH RECURSIVE page_branch" in sql
+    assert "pages.parent_id = page_branch.id" in sql
+    assert sql.count("pages.owner_id =") == 3
+    assert sql.count("pages.deleted_at IS NULL") == 3
+    assignments = sql.split("UPDATE pages SET ", 1)[1].split(" WHERE ", 1)[0]
+    assert {part.split("=")[0].strip() for part in assignments.split(",")} == {
+        "updated_at",
+        "deleted_at",
+    }
+    assert "page_contents" not in sql

@@ -307,7 +307,7 @@ describe("WorkspaceGatePage", () => {
     expect(downloadHtml).toHaveBeenCalledWith('<img src="https://example.com/photo.jpg">', "HTML 문서");
     expect(screen.getByText("HTML 파일 다운로드를 시작했습니다.")).not.toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "기록장 페이지 내보내기" }));
+    await user.click(screen.getByRole("button", { name: "페이지 선택" }));
     await user.click(screen.getByRole("checkbox", { name: "HTML 문서" }));
     await user.click(screen.getByRole("checkbox", { name: "PDF 문서" }));
     expect(screen.getByRole("button", { name: "2개 내보내기" })).not.toBeNull();
@@ -325,12 +325,62 @@ describe("WorkspaceGatePage", () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole("button", { name: "상위", exact: true });
-    await user.click(screen.getByRole("button", { name: "기록장 페이지 내보내기" }));
+    await user.click(screen.getByRole("button", { name: "페이지 선택" }));
     expect(screen.queryByRole("checkbox", { name: "손자" })).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "상위" }));
     expect(screen.getByRole("button", { name: "3개 내보내기" })).not.toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "상위" }));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "0개 내보내기" }).disabled).toBe(true);
+  });
+
+  it("선택한 상위 페이지를 휴지통으로 보낼 때 체크를 해제한 하위 페이지도 안내한다", async () => {
+    const deletion = createDeferred<void>();
+    deleteWorkspacePage.mockReturnValueOnce(deletion.promise);
+    useAuth.mockReturnValue({ status: "authenticated", user: { id: "1", email_verified: true } });
+    listWorkspacePages.mockResolvedValue([
+      { id: "10", owner_id: "1", title: "상위", parent_id: null, sort_order: 0 },
+      { id: "20", owner_id: "1", title: "하위", parent_id: "10", sort_order: 0 },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("button", { name: "상위", exact: true });
+    await user.click(screen.getByRole("button", { name: "페이지 선택" }));
+    await user.click(screen.getByRole("checkbox", { name: "상위" }));
+    await user.click(screen.getByRole("button", { name: "상위 하위 페이지 펼치기" }));
+    await user.click(screen.getByRole("checkbox", { name: "하위" }));
+    await user.click(screen.getByRole("button", { name: "휴지통으로 이동" }));
+    expect(screen.getByText(/총 2개 페이지를 휴지통으로 이동할까요\?/)).not.toBeNull();
+    expect(screen.getByText(/체크하지 않은 하위 페이지 1개도 함께 이동합니다/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "휴지통으로 이동" }));
+    expect(screen.queryByRole("checkbox", { name: "상위" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "하위" })).toBeNull();
+    deletion.resolve(undefined);
+    await screen.findByText("2개 페이지를 휴지통으로 이동했습니다.");
+    expect(deleteWorkspacePage.mock.calls).toEqual([["10"]]);
+  });
+
+  it("선택 휴지통 이동에서 요청을 순차 처리하고 실패한 페이지만 되돌린다", async () => {
+    useAuth.mockReturnValue({ status: "authenticated", user: { id: "1", email_verified: true } });
+    listWorkspacePages.mockResolvedValue([
+      { id: "10", owner_id: "1", title: "첫 페이지", parent_id: null, sort_order: 0 },
+      { id: "20", owner_id: "1", title: "둘째 페이지", parent_id: null, sort_order: 1 },
+    ]);
+    const first = createDeferred<void>();
+    deleteWorkspacePage.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error("이동 실패"));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("button", { name: "첫 페이지", exact: true });
+    await user.click(screen.getByRole("button", { name: "페이지 선택" }));
+    await user.click(screen.getByRole("checkbox", { name: "첫 페이지" }));
+    await user.click(screen.getByRole("checkbox", { name: "둘째 페이지" }));
+    await user.click(screen.getByRole("button", { name: "휴지통으로 이동" }));
+    await user.click(screen.getByRole("button", { name: "휴지통으로 이동" }));
+    expect(deleteWorkspacePage.mock.calls).toEqual([["10"]]);
+    first.resolve(undefined);
+    const failed = await screen.findByRole<HTMLInputElement>("checkbox", { name: "둘째 페이지" });
+    expect(deleteWorkspacePage.mock.calls).toEqual([["10"], ["20"]]);
+    expect(failed.checked).toBe(true);
+    expect(screen.queryByRole("checkbox", { name: "첫 페이지" })).toBeNull();
   });
 
   it("메모 페이지는 Markdown 변환과 미리보기 없이 전체 너비 편집기로 표시한다", async () => {

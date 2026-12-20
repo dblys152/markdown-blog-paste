@@ -288,15 +288,21 @@ export const APP_LAYOUT_CSS = `
 .workspace-pages-heading a, .workspace-pages-heading button { position: relative; display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #344054; font-size: 21px; line-height: 1; text-decoration: none; cursor: pointer; }
 .workspace-pages-heading a:hover, .workspace-pages-heading button:hover { background: #e9edff; color: #2949df; }
 .workspace-pages-controls { display: flex; align-items: center; gap: 6px; }
+.workspace-pages-heading :is(.workspace-root-page-add, .workspace-root-page-select) { box-sizing: border-box; padding: 0; }
 .workspace-pages-heading button:disabled, .workspace-export-footer button:disabled { opacity: 0.5; cursor: default; }
 .workspace-export-choice { cursor: pointer; }
 .workspace-export-checkbox { justify-self: start; margin: 0; accent-color: #2949df; }
 .workspace-export-choice span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-export-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 15px; border-top: 1px solid #e4e7ed; }
-.workspace-export-footer button { padding: 6px 9px; border: 1px solid #dfe3eb; border-radius: 6px; background: #fff; color: #344054; font-size: 12px; cursor: pointer; }
-.workspace-export-footer button:last-child { border-color: #2949df; background: #2949df; color: #fff; }
-:is(.workspace-root-page-add, .workspace-root-page-export)::after { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: max-content; padding: 6px 8px; border-radius: 5px; background: #202938; color: #fff; content: attr(data-tooltip); font-size: 11px; font-weight: 600; line-height: 1.35; opacity: 0; pointer-events: none; white-space: nowrap; box-shadow: 0 6px 18px rgba(15, 23, 42, .2); transform: translateY(-2px); transition: opacity .1s ease .12s, transform .1s ease .12s; }
-:is(.workspace-root-page-add, .workspace-root-page-export):hover::after, :is(.workspace-root-page-add, .workspace-root-page-export):focus-visible::after { opacity: 1; transform: translateY(0); }
+.workspace-export-footer { display: flex; gap: 4px; padding: 10px 6px; border-top: 1px solid #e4e7ed; }
+.workspace-export-footer button { min-width: 0; padding: 6px 4px; border: 1px solid #dfe3eb; border-radius: 6px; background: #fff; color: #344054; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.workspace-export-footer button.workspace-bulk-export { border-color: #2949df; background: #2949df; color: #fff; }
+.workspace-export-footer button.workspace-bulk-trash { color: #b42318; }
+.workspace-export-footer button.workspace-bulk-export { display: inline-flex; align-items: center; gap: 4px; }
+.workspace-export-footer button.workspace-bulk-export svg { flex: 0 0 auto; }
+.workspace-export-footer button.workspace-bulk-export span { overflow: hidden; text-overflow: ellipsis; }
+:is(.workspace-root-page-add, .workspace-root-page-select)::after { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: max-content; padding: 6px 8px; border-radius: 5px; background: #202938; color: #fff; content: attr(data-tooltip); font-size: 11px; font-weight: 600; line-height: 1.35; opacity: 0; pointer-events: none; white-space: nowrap; box-shadow: 0 6px 18px rgba(15, 23, 42, .2); transform: translateY(-2px); transition: opacity .1s ease .12s, transform .1s ease .12s; }
+.workspace-export-footer button.workspace-bulk-cancel { margin-inline-start: auto; padding-inline: 8px; flex-shrink: 0; }
+:is(.workspace-root-page-add, .workspace-root-page-select):hover::after, :is(.workspace-root-page-add, .workspace-root-page-select):focus-visible::after { opacity: 1; transform: translateY(0); }
 .workspace-page-list { min-height: 0; flex: 1 1 auto; padding-bottom: 14px; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .workspace-page-list::-webkit-scrollbar { width: 8px; }
 .workspace-page-list::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: #cbd2df; background-clip: padding-box; }

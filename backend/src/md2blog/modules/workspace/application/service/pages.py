@@ -212,36 +212,10 @@ class DeletePage:
 
     async def execute(self, command: DeletePageCommand) -> None:
         async with self._unit_of_work:
-            page = await self._pages.find_by_id(command.page_id, command.owner_id)
-            if page is None:
+            if not await self._pages.trash_branch(
+                command.page_id, command.owner_id, datetime.now(UTC)
+            ):
                 raise PageNotFoundError
-            pages = await self._collect_descendants(page)
-            deleted_at = datetime.now(UTC)
-            await self._pages.update_all(
-                [
-                    trashed_page.trash(
-                        DeletePageCommand(
-                            page_id=trashed_page.id,
-                            owner_id=trashed_page.owner_id,
-                        ),
-                        deleted_at=deleted_at,
-                    )
-                    for trashed_page in pages
-                ]
-            )
-
-    async def _collect_descendants(self, root: Page) -> list[Page]:
-        collected = [root]
-        pending = [root]
-        while pending:
-            parent = pending.pop()
-            children = await self._pages.find_all_by_parent_id(
-                root.owner_id,
-                parent.id,
-            )
-            collected.extend(children)
-            pending.extend(children)
-        return collected
 
 
 class ListTrashedPages:

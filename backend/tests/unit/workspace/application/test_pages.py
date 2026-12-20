@@ -98,6 +98,19 @@ class InMemoryPages:
         updated = {page.id: page for page in pages}
         self.pages = [updated.get(current.id, current) for current in self.pages]
 
+    async def trash_branch(self, page_id: TSID, owner_id: TSID, deleted_at: datetime) -> bool:
+        root = await self.find_by_id(page_id, owner_id)
+        if root is None:
+            return False
+        branch = [root]
+        for page in branch:
+            branch.extend(await self.find_all_by_parent_id(owner_id, page.id))
+        await self.update_all([
+            page.trash(DeletePageCommand(page_id=page.id, owner_id=owner_id), deleted_at=deleted_at)
+            for page in branch
+        ])
+        return True
+
     async def delete(self, page: Page) -> None:
         deleted_ids = {page.id}
         while True:
