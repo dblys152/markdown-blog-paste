@@ -649,9 +649,29 @@ button:disabled {
 
 .converter-main {
   display: grid;
+  --converter-editor-size: .48fr;
+  grid-template-columns: minmax(280px, var(--converter-editor-size)) 14px minmax(320px, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  background: #fff;
+}
+
+.converter-main .workspace-editor,
+.converter-main .workspace-preview {
+  grid-template-rows: 54px minmax(0, 1fr) 36px;
+}
+
+.converter-main.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.converter-main.is-resizing .workspace-divider span {
+  border-color: #3f5bea;
+  color: #2949df;
+  box-shadow: 0 2px 12px rgba(63, 91, 234, 0.2);
 }
 
 .panel {
@@ -1038,6 +1058,16 @@ button:disabled {
   text-align: center;
 }
 
+@media (max-width: 1180px) {
+  .layout {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .converter-main {
+    grid-template-columns: minmax(240px, var(--converter-editor-size)) 14px minmax(280px, 1fr);
+  }
+}
+
 @media (max-width: 920px) {
   .converter-page {
     padding: 18px;
@@ -1049,7 +1079,7 @@ button:disabled {
 
   .converter-mobile-tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
     margin-bottom: 10px;
     padding: 3px;
     border: 1px solid #dfe3eb;
@@ -1074,7 +1104,8 @@ button:disabled {
   }
 
   .layout.mobile-section-settings .converter-main,
-  .layout.mobile-section-result .settings-panel {
+  .layout.mobile-section-editor .settings-panel,
+  .layout.mobile-section-preview .settings-panel {
     display: none;
   }
 
@@ -1089,6 +1120,28 @@ button:disabled {
   .settings-panel {
     height: 100%;
     min-height: 0;
+  }
+
+  .layout.mobile-section-editor .converter-main,
+  .layout.mobile-section-preview .converter-main {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .layout.mobile-section-editor .workspace-editor,
+  .layout.mobile-section-preview .workspace-preview {
+    display: grid;
+    height: 100%;
+    min-height: 0;
+    border-right: 0;
+  }
+
+  .layout.mobile-section-editor .workspace-preview,
+  .layout.mobile-section-editor .workspace-divider,
+  .layout.mobile-section-preview .workspace-editor,
+  .layout.mobile-section-preview .workspace-divider {
+    display: none;
   }
 
   .settings-panel {

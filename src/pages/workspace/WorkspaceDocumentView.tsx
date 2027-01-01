@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent } from "react";
+import { type KeyboardEvent, type PointerEvent, type RefObject, useRef } from "react";
 import type { PageType } from "../../features/workspace/api";
 import { pageTypeName } from "../../features/workspace/page-type-presentation";
 import { bindMarkdownPreviewNavigation } from "../../features/workspace/markdown-preview-navigation";
@@ -18,10 +18,18 @@ interface WorkspaceDocumentViewProps {
   htmlPreviewDocument: string;
   editableTitle: string | null;
   saveState: SaveState;
+  saveLabel?: string;
   isAuthenticated: boolean;
   editorReadOnly: boolean;
   editorDisabled: boolean;
   editorRatio: number;
+  previewFrameRef?: RefObject<HTMLIFrameElement | null>;
+  previewFrameKey?: string | number;
+  previewFrameTitle?: string;
+  previewSandbox?: string;
+  previewSrcDoc?: string;
+  onPreviewSave?: () => void;
+  disablePreviewNavigation?: boolean;
   onTitleChange: (title: string) => void;
   onContentChange: (content: string) => void;
   onMessage: (message: string) => void;
@@ -40,6 +48,7 @@ type EditorPaneProps = Pick<
   | "content"
   | "editableTitle"
   | "saveState"
+  | "saveLabel"
   | "isAuthenticated"
   | "editorReadOnly"
   | "editorDisabled"
@@ -58,6 +67,13 @@ type PreviewPaneProps = Pick<
   | "isConverting"
   | "htmlPreviewDocument"
   | "editorRatio"
+  | "previewFrameRef"
+  | "previewFrameKey"
+  | "previewFrameTitle"
+  | "previewSandbox"
+  | "previewSrcDoc"
+  | "onPreviewSave"
+  | "disablePreviewNavigation"
   | "onMessage"
   | "onDividerPointerDown"
   | "onDividerPointerMove"
@@ -109,6 +125,7 @@ function EditorPane({
   content,
   editableTitle,
   saveState,
+  saveLabel,
   isAuthenticated,
   editorReadOnly,
   editorDisabled,
@@ -116,6 +133,7 @@ function EditorPane({
   onContentChange,
   documentTypeLabel,
 }: EditorPaneProps) {
+  const lineNumbersRef = useRef<HTMLDivElement>(null);
   const lineCount = content.split("\n").length;
 
   return (
@@ -134,15 +152,19 @@ function EditorPane({
           ) : <span className="workspace-document-title">{title}</span>}
           <span aria-hidden="true">·</span>
           <span className={`workspace-save-label save-${saveState}`}>
-            {saveState === "loading" && "불러오는 중"}
-            {saveState === "saving" && "저장 중…"}
-            {saveState === "saved" && (isAuthenticated ? "✓ 저장됨" : "✓ 브라우저에 저장됨")}
-            {saveState === "error" && "저장 실패"}
+            {saveLabel ?? (
+              <>
+                {saveState === "loading" && "불러오는 중"}
+                {saveState === "saving" && "저장 중…"}
+                {saveState === "saved" && (isAuthenticated ? "✓ 저장됨" : "✓ 브라우저에 저장됨")}
+                {saveState === "error" && "저장 실패"}
+              </>
+            )}
           </span>
         </div>
       </div>
       <div className="workspace-code-area">
-        <div className="workspace-line-numbers" aria-hidden="true">
+        <div ref={lineNumbersRef} className="workspace-line-numbers" aria-hidden="true">
           {Array.from({ length: Math.max(lineCount, 32) }, (_, index) => <span key={index}>{index + 1}</span>)}
         </div>
         <textarea
@@ -150,6 +172,11 @@ function EditorPane({
           spellCheck={false}
           value={content}
           onChange={(event) => onContentChange(event.target.value)}
+          onScroll={(event) => {
+            if (lineNumbersRef.current) {
+              lineNumbersRef.current.scrollTop = event.currentTarget.scrollTop;
+            }
+          }}
           readOnly={editorReadOnly}
           disabled={editorDisabled}
         />
@@ -169,6 +196,13 @@ function PreviewPane({
   isConverting,
   htmlPreviewDocument,
   editorRatio,
+  previewFrameRef,
+  previewFrameKey,
+  previewFrameTitle,
+  previewSandbox,
+  previewSrcDoc,
+  onPreviewSave,
+  disablePreviewNavigation = false,
   onMessage,
   onDividerPointerDown,
   onDividerPointerMove,
@@ -178,6 +212,8 @@ function PreviewPane({
   onDividerKeyDown,
   onDividerReset,
 }: PreviewPaneProps) {
+  const iframeSrcDoc = previewSrcDoc ?? (pageType === "HTML" ? htmlPreviewDocument : (result?.fullHtml ?? ""));
+
   return <>
     <div
       className="workspace-divider"
@@ -206,6 +242,7 @@ function PreviewPane({
             markdown={content}
             title={title}
             onMessage={onMessage}
+            onSave={onPreviewSave}
           />
         )}
         {pageType === "HTML" && (
@@ -220,13 +257,14 @@ function PreviewPane({
         )}
       </div>
       <iframe
-        key={pageType}
-        title={`${title} 미리보기`}
-        sandbox={pageType === "MARKDOWN" ? "allow-same-origin" : "allow-scripts"}
+        key={previewFrameKey ?? pageType}
+        ref={previewFrameRef}
+        title={previewFrameTitle ?? `${title} 미리보기`}
+        sandbox={previewSandbox ?? (pageType === "MARKDOWN" ? "allow-same-origin" : "allow-scripts")}
         referrerPolicy="no-referrer"
-        srcDoc={pageType === "HTML" ? htmlPreviewDocument : (result?.fullHtml ?? "")}
+        srcDoc={iframeSrcDoc}
         onLoad={(event) => {
-          if (pageType === "MARKDOWN" && event.currentTarget.contentDocument) {
+          if (!disablePreviewNavigation && pageType === "MARKDOWN" && event.currentTarget.contentDocument) {
             bindMarkdownPreviewNavigation(event.currentTarget.contentDocument);
           }
         }}

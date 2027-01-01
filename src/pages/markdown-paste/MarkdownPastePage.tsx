@@ -10,8 +10,9 @@ import type {
   UploadedMarkdownFile,
 } from "../../shared/markdown/types";
 import { measureAsync } from "../../shared/performance/measureAsync";
-import { DocumentActions } from "../../shared/ui/DocumentActions";
 import { fileIcon } from "../../shared/ui/icons";
+import { useSplitPaneResize } from "../../shared/ui/useSplitPaneResize";
+import { WorkspaceDocumentView } from "../workspace/WorkspaceDocumentView";
 import { SAMPLE_MARKDOWN } from "./sample";
 import { buildPreviewHtml } from "./preview";
 import { loadQuickConversionDraft, saveQuickConversionDraft } from "./quick-conversion-draft-store";
@@ -33,6 +34,8 @@ const MODE_OPTIONS: ModeOption[] = [
 ];
 
 const MAX_MARKDOWN_FILE_SIZE = 10 * 1024 * 1024;
+const EDIT_DEBOUNCE_MS = 200;
+const EDITOR_RATIO_STORAGE_KEY = "md2blog-quick-conversion-editor-ratio";
 
 function createSampleFile(): UploadedMarkdownFile {
   return {
@@ -48,6 +51,7 @@ export function MarkdownPastePage() {
   const { status: authStatus } = useAuth();
   const [initialDraft] = useState(loadQuickConversionDraft);
   const [markdownText, setMarkdownText] = useState(initialDraft?.markdownText ?? SAMPLE_MARKDOWN);
+  const [debouncedMarkdown, setDebouncedMarkdown] = useState(initialDraft?.markdownText ?? SAMPLE_MARKDOWN);
   const [currentFile, setCurrentFile] = useState<UploadedMarkdownFile>(initialDraft?.currentFile ?? createSampleFile);
   const [mode, setMode] = useState<ConversionMode>(initialDraft?.mode ?? "basic");
   const [excludeFirstH1, setExcludeFirstH1] = useState(initialDraft?.excludeFirstH1 ?? false);
@@ -57,12 +61,38 @@ export function MarkdownPastePage() {
   const [previewRevision, setPreviewRevision] = useState(0);
   const [isConverting, setIsConverting] = useState(true);
   const [toast, setToast] = useState("");
-  const [activeTab, setActiveTab] = useState<"preview" | "source">("preview");
-  const [mobileSection, setMobileSection] = useState<"settings" | "result">("settings");
+  const [mobileSection, setMobileSection] = useState<"settings" | "editor" | "preview">("settings");
   const previewFrameRef = useRef<HTMLIFrameElement>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
+  const editDebounceTimerRef = useRef<number | undefined>(undefined);
+  const splitPane = useSplitPaneResize<HTMLDivElement>({
+    storageKey: EDITOR_RATIO_STORAGE_KEY,
+    cssVariableName: "--converter-editor-size",
+    minEditorWidth: 240,
+    minPreviewWidth: 280,
+  });
 
-  const outputTitle = currentFile.name.replace(/\.(md|markdown)$/i, "") || "MD2Blog";
+  const currentFileName = currentFile.name;
+  const currentFileIsSample = currentFile.isSample;
+  const outputTitle = currentFileName.replace(/\.(md|markdown)$/i, "") || "MD2Blog";
+  const isMarkdownPending = markdownText !== debouncedMarkdown;
+  const latestDraftRef = useRef({
+    markdownText,
+    currentFile,
+    mode,
+    excludeFirstH1,
+    generateH2Toc,
+    addH2Dividers,
+  });
+
+  latestDraftRef.current = {
+    markdownText,
+    currentFile,
+    mode,
+    excludeFirstH1,
+    generateH2Toc,
+    addH2Dividers,
+  };
 
   const showToast = useCallback((message: string) => {
     window.clearTimeout(toastTimerRef.current);
@@ -83,19 +113,30 @@ export function MarkdownPastePage() {
   });
 
   useEffect(() => {
-    return () => window.clearTimeout(toastTimerRef.current);
+    return () => {
+      window.clearTimeout(toastTimerRef.current);
+      if (editDebounceTimerRef.current !== undefined) {
+        window.clearTimeout(editDebounceTimerRef.current);
+        saveQuickConversionDraft(latestDraftRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
     saveQuickConversionDraft({
-      markdownText,
-      currentFile,
+      markdownText: debouncedMarkdown,
+      currentFile: {
+        name: currentFileName,
+        isSample: currentFileIsSample,
+        size: new Blob([debouncedMarkdown]).size,
+        text: debouncedMarkdown,
+      },
       mode,
       excludeFirstH1,
       generateH2Toc,
       addH2Dividers,
     });
-  }, [markdownText, currentFile, mode, excludeFirstH1, generateH2Toc, addH2Dividers]);
+  }, [debouncedMarkdown, currentFileName, currentFileIsSample, mode, excludeFirstH1, generateH2Toc, addH2Dividers]);
 
   useEffect(() => {
     let active = true;
@@ -103,7 +144,7 @@ export function MarkdownPastePage() {
 
     void measureAsync("md2blog.quick-conversion.markdown-conversion", () => (
       convertMarkdown(
-        markdownText,
+        debouncedMarkdown,
         mode,
         outputTitle,
         { excludeFirstH1, generateH2Toc, addH2Dividers },
@@ -130,7 +171,7 @@ export function MarkdownPastePage() {
     return () => {
       active = false;
     };
-  }, [markdownText, mode, outputTitle, excludeFirstH1, generateH2Toc, addH2Dividers, showToast]);
+  }, [debouncedMarkdown, mode, outputTitle, excludeFirstH1, generateH2Toc, addH2Dividers, showToast]);
 
   useEffect(() => {
     const handlePreviewMessage = (event: MessageEvent) => {
@@ -148,6 +189,28 @@ export function MarkdownPastePage() {
     return () => window.removeEventListener("message", handlePreviewMessage);
   }, [showToast]);
 
+  const applyMarkdownImmediately = (file: UploadedMarkdownFile) => {
+    window.clearTimeout(editDebounceTimerRef.current);
+    editDebounceTimerRef.current = undefined;
+    setCurrentFile(file);
+    setMarkdownText(file.text);
+    setDebouncedMarkdown(file.text);
+  };
+
+  const handleMarkdownChange = (nextText: string) => {
+    setMarkdownText(nextText);
+    setCurrentFile((prev) => ({
+      ...prev,
+      size: new Blob([nextText]).size,
+      text: nextText,
+    }));
+    window.clearTimeout(editDebounceTimerRef.current);
+    editDebounceTimerRef.current = window.setTimeout(() => {
+      editDebounceTimerRef.current = undefined;
+      setDebouncedMarkdown(nextText);
+    }, EDIT_DEBOUNCE_MS);
+  };
+
   const loadMarkdownFile = async (file: File) => {
     if (!isMarkdownFile(file)) {
       showToast("Markdown 파일(.md, .markdown)만 업로드할 수 있습니다.");
@@ -160,9 +223,8 @@ export function MarkdownPastePage() {
     }
 
     const text = await file.text();
-    setCurrentFile({ name: file.name, size: file.size, text, isSample: false });
-    setMarkdownText(text);
-    setMobileSection("result");
+    applyMarkdownImmediately({ name: file.name, size: file.size, text, isSample: false });
+    setMobileSection("preview");
     showToast(`${file.name} 파일을 불러왔습니다.`);
   };
 
@@ -179,21 +241,16 @@ export function MarkdownPastePage() {
   };
 
   const resetSample = () => {
-    const sampleFile = createSampleFile();
-    setCurrentFile(sampleFile);
-    setMarkdownText(sampleFile.text);
+    applyMarkdownImmediately(createSampleFile());
     showToast("샘플 Markdown 미리보기로 되돌렸습니다.");
   };
 
   const resetAll = () => {
-    const sampleFile = createSampleFile();
-    setCurrentFile(sampleFile);
-    setMarkdownText(sampleFile.text);
+    applyMarkdownImmediately(createSampleFile());
     setMode("basic");
     setExcludeFirstH1(false);
     setGenerateH2Toc(false);
     setAddH2Dividers(false);
-    setActiveTab("preview");
     showToast("빠른 변환 작업을 초기화했습니다.");
   };
 
@@ -202,7 +259,8 @@ export function MarkdownPastePage() {
       <main className="converter-page">
         <div className="converter-mobile-tabs" role="tablist" aria-label="빠른 변환 화면">
           <button type="button" role="tab" aria-selected={mobileSection === "settings"} onClick={() => setMobileSection("settings")}>변환 설정</button>
-          <button type="button" role="tab" aria-selected={mobileSection === "result"} onClick={() => setMobileSection("result")}>미리보기</button>
+          <button type="button" role="tab" aria-selected={mobileSection === "editor"} onClick={() => setMobileSection("editor")}>편집</button>
+          <button type="button" role="tab" aria-selected={mobileSection === "preview"} onClick={() => setMobileSection("preview")}>미리보기</button>
         </div>
         <div className={`layout mobile-section-${mobileSection}`}>
           <aside className="panel settings-panel" aria-label="변환 설정">
@@ -292,23 +350,38 @@ export function MarkdownPastePage() {
             </div>
           </aside>
 
-          <div className="converter-main">
-            <section className="panel preview-panel" aria-label="변환 결과">
-              <div className="preview-header">
-                <div className="preview-tabs" role="tablist" aria-label="변환 결과 보기">
-                  <button type="button" role="tab" aria-selected={activeTab === "preview"} onClick={() => setActiveTab("preview")}>미리보기</button>
-                  <button type="button" role="tab" aria-selected={activeTab === "source"} onClick={() => setActiveTab("source")}>원본 Markdown</button>
-                </div>
-                <DocumentActions result={isConverting ? null : result} markdown={markdownText} title={outputTitle} onMessage={showToast} onSave={saveDialog.open} />
-              </div>
-              <div className="preview-wrap">
-                {activeTab === "source" ? (
-                  <pre className="markdown-source"><code>{markdownText}</code></pre>
-                ) : result ? (
-                  <iframe key={previewRevision} ref={previewFrameRef} className="preview-frame" title="변환 결과" sandbox="allow-scripts" srcDoc={buildPreviewHtml(result.fullHtml, "default")} />
-                ) : null}
-              </div>
-            </section>
+          <div
+            ref={splitPane.containerRef}
+            className={`converter-main${splitPane.isResizing ? " is-resizing" : ""}`}
+            style={splitPane.style}
+          >
+            <WorkspaceDocumentView
+              pageType="MARKDOWN"
+              title={outputTitle}
+              pdfUrl=""
+              content={markdownText}
+              result={result}
+              isConverting={isConverting || isMarkdownPending}
+              htmlPreviewDocument=""
+              editableTitle={null}
+              saveState="saved"
+              saveLabel="✓ 임시 저장됨"
+              isAuthenticated={false}
+              editorReadOnly={false}
+              editorDisabled={false}
+              editorRatio={splitPane.editorRatio}
+              previewFrameRef={previewFrameRef}
+              previewFrameKey={previewRevision}
+              previewFrameTitle="변환 결과"
+              previewSandbox="allow-scripts"
+              previewSrcDoc={result ? buildPreviewHtml(result.fullHtml, "default") : ""}
+              onPreviewSave={saveDialog.open}
+              disablePreviewNavigation
+              onTitleChange={() => {}}
+              onContentChange={handleMarkdownChange}
+              onMessage={showToast}
+              {...splitPane.dividerProps}
+            />
           </div>
         </div>
       </main>

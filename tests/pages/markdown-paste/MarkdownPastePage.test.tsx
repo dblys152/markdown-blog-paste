@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,6 +62,12 @@ function renderPage() {
   );
 }
 
+async function waitForPreviewReady(expectedText = "변환된 본문") {
+  await waitFor(() => {
+    expect(screen.getByTitle<HTMLIFrameElement>("변환 결과").srcdoc).toContain(expectedText);
+  });
+}
+
 const conversionResult = {
   bodyHtml: "<p>변환된 본문</p>",
   fullHtml:
@@ -104,8 +110,6 @@ describe("MarkdownPastePage", () => {
   it("샘플 Markdown을 변환해 미리보기를 표시한다", async () => {
     renderPage();
 
-    const preview = await screen.findByTitle<HTMLIFrameElement>("변환 결과");
-
     expect(screen.getByRole("tab", { name: "변환 설정" }).getAttribute("aria-selected")).toBe("true");
     expect(convertMarkdown).toHaveBeenCalledWith(expect.stringContaining("# "), "basic", "sample-post", {
       excludeFirstH1: false,
@@ -116,14 +120,14 @@ describe("MarkdownPastePage", () => {
       "md2blog.quick-conversion.markdown-conversion",
       expect.any(Function),
     );
-    expect(preview.srcdoc).toContain("변환된 본문");
+    await waitForPreviewReady();
     expect(screen.getByText("sample-post.md")).not.toBeNull();
   });
 
   it("변환 모드를 변경하면 Markdown을 다시 변환한다", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("radio", { name: /네이버 블로그/ }));
 
@@ -141,7 +145,7 @@ describe("MarkdownPastePage", () => {
   it("추가 옵션을 변경하면 즉시 다시 변환한다", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("checkbox", { name: "H2 목차 자동 생성" }));
 
@@ -157,7 +161,7 @@ describe("MarkdownPastePage", () => {
   it("내보내기 메뉴에서 HTML을 다운로드한다", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: /내보내기/ }));
     await user.click(screen.getByRole("menuitem", { name: /HTML 다운로드/ }));
@@ -168,7 +172,7 @@ describe("MarkdownPastePage", () => {
   it("내보내기 메뉴에서 원본 Markdown을 다운로드한다", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: /내보내기/ }));
     await user.click(screen.getByRole("menuitem", { name: /Markdown 다운로드/ }));
@@ -179,7 +183,7 @@ describe("MarkdownPastePage", () => {
   it("내보내기 메뉴에서 변환된 본문을 PDF로 다운로드한다", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: /내보내기/ }));
     await user.click(screen.getByRole("menuitem", { name: /PDF로 저장/ }));
@@ -193,7 +197,7 @@ describe("MarkdownPastePage", () => {
   it("내보내기 메뉴는 바깥 클릭과 Escape로 닫힌다", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     const trigger = screen.getByRole("button", { name: /내보내기/ });
     await user.click(trigger);
@@ -209,7 +213,7 @@ describe("MarkdownPastePage", () => {
   it("미리보기 복사 결과를 토스트로 안내한다", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "미리보기 내용 복사" }));
 
@@ -217,15 +221,87 @@ describe("MarkdownPastePage", () => {
     expect(screen.getByText("미리보기 HTML을 클립보드에 복사했습니다.")).not.toBeNull();
   });
 
-  it("원본 Markdown 탭에서 업로드된 원문을 표시한다", async () => {
+  it("Markdown 편집기와 미리보기를 나란히 표시하고 직접 수정하면 변환 결과와 파일 크기를 갱신한다", async () => {
     const user = userEvent.setup();
+    convertMarkdown.mockImplementation(async (markdown: string) => ({
+      bodyHtml: `<p>${markdown}</p>`,
+      fullHtml: `<!doctype html><html><body><p>${markdown}</p></body></html>`,
+    }));
+    const { container } = renderPage();
+
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown 내용" });
+    expect(editor.value).toContain("Markdown Blog Post 예시");
+    await waitForPreviewReady("Markdown Blog Post 예시");
+    const preview = screen.getByTitle<HTMLIFrameElement>("변환 결과");
+    expect(preview.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(screen.getByRole("separator", { name: "에디터와 미리보기 너비 조절" })).not.toBeNull();
+    expect(screen.getByText("✓ 임시 저장됨")).not.toBeNull();
+
+    const lineNumbers = container.querySelector<HTMLDivElement>(".workspace-line-numbers");
+    expect(lineNumbers).not.toBeNull();
+    editor.scrollTop = 120;
+    fireEvent.scroll(editor);
+    expect(lineNumbers?.scrollTop).toBe(120);
+
+    const fileChip = screen.getByText("sample-post.md").closest(".file-chip");
+    expect(fileChip?.textContent).not.toContain("0.0 KB");
+
+    await user.clear(editor);
+    await user.type(editor, "# 직접 작성");
+
+    await waitFor(() => {
+      expect(convertMarkdown).toHaveBeenLastCalledWith(
+        "# 직접 작성",
+        "basic",
+        "sample-post",
+        { excludeFirstH1: false, generateH2Toc: false, addH2Dividers: false },
+        expect.any(Function),
+      );
+      expect(screen.getByTitle<HTMLIFrameElement>("변환 결과").srcdoc).toContain("# 직접 작성");
+    });
+    expect(fileChip?.textContent).toContain("sample-post.md");
+    expect(fileChip?.textContent).toContain("0.0 KB");
+  });
+
+  it("직접 작성 중인 내용이 디바운스 전에 화면을 이동해도 복원된다", async () => {
+    const firstRender = renderPage();
+    await waitForPreviewReady();
+    convertMarkdown.mockClear();
+
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown 내용" });
+    fireEvent.change(editor, { target: { value: "# 즉시 이동" } });
+    expect(convertMarkdown).not.toHaveBeenCalled();
+
+    firstRender.unmount();
     renderPage();
-    await screen.findByTitle("변환 결과");
 
-    await user.click(screen.getByRole("tab", { name: "원본 Markdown" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown 내용" }).value).toBe("# 즉시 이동");
+    expect(convertMarkdown).toHaveBeenLastCalledWith(
+      "# 즉시 이동",
+      "basic",
+      "sample-post",
+      { excludeFirstH1: false, generateH2Toc: false, addH2Dividers: false },
+      expect.any(Function),
+    );
+  });
 
-    expect(screen.getByText((content) => content.includes("Markdown Blog Post 예시"))).not.toBeNull();
-    expect(screen.queryByTitle("변환 결과")).toBeNull();
+  it("모바일 탭에서 변환 설정, 편집, 미리보기를 전환한다", async () => {
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    const layout = container.querySelector(".layout");
+    expect(layout?.classList.contains("mobile-section-settings")).toBe(true);
+
+    await user.click(screen.getByRole("tab", { name: "편집" }));
+    expect(screen.getByRole("tab", { name: "편집" }).getAttribute("aria-selected")).toBe("true");
+    expect(layout?.classList.contains("mobile-section-editor")).toBe(true);
+
+    await user.click(screen.getByRole("tab", { name: "미리보기" }));
+    expect(screen.getByRole("tab", { name: "미리보기" }).getAttribute("aria-selected")).toBe("true");
+    expect(layout?.classList.contains("mobile-section-preview")).toBe(true);
+
+    await user.click(screen.getByRole("tab", { name: "변환 설정" }));
+    expect(screen.getByRole("tab", { name: "변환 설정" }).getAttribute("aria-selected")).toBe("true");
+    expect(layout?.classList.contains("mobile-section-settings")).toBe(true);
   });
 
   it("다른 화면을 다녀와도 업로드한 Markdown 작업을 복원한다", async () => {
@@ -244,7 +320,8 @@ describe("MarkdownPastePage", () => {
     renderPage();
 
     expect(await screen.findByText("kept.md")).not.toBeNull();
-    expect(screen.getByRole("tab", { name: "원본 Markdown" })).not.toBeNull();
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown 내용" }).value).toBe("# 유지되는 문서");
+    expect(screen.getByRole("tab", { name: "편집" })).not.toBeNull();
     expect(convertMarkdown).toHaveBeenLastCalledWith(
       "# 유지되는 문서",
       "basic",
@@ -305,7 +382,7 @@ describe("MarkdownPastePage", () => {
     const user = userEvent.setup();
     loadGuestDraft.mockResolvedValue({ title: "기존 페이지", markdown: "기존 내용", updatedAt: 1 });
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
 
@@ -322,7 +399,7 @@ describe("MarkdownPastePage", () => {
     }));
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
 
@@ -339,7 +416,7 @@ describe("MarkdownPastePage", () => {
     const user = userEvent.setup();
     loadGuestDraft.mockResolvedValue({ title: "기존 페이지", markdown: "기존 내용\n", updatedAt: 1 });
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
     await user.click(await screen.findByRole("radio", { name: "임시 페이지에 내용 추가" }));
@@ -358,7 +435,7 @@ describe("MarkdownPastePage", () => {
     const user = userEvent.setup();
     loadGuestDraft.mockResolvedValue({ title: "잘못 저장된 파일명", markdown: "기존 내용", updatedAt: 1 });
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
     await user.click(await screen.findByRole("button", { name: "임시 페이지에 저장" }));
@@ -379,7 +456,7 @@ describe("MarkdownPastePage", () => {
     ]);
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
 
@@ -411,7 +488,7 @@ describe("MarkdownPastePage", () => {
     }));
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
 
@@ -436,7 +513,7 @@ describe("MarkdownPastePage", () => {
       .mockResolvedValueOnce([{ id: "10", owner_id: "1", title: "개발 노트", parent_id: null, sort_order: 0 }]);
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
     const dialog = screen.getByRole("dialog", { name: "기록장에 저장" });
@@ -456,7 +533,7 @@ describe("MarkdownPastePage", () => {
     ]);
     const user = userEvent.setup();
     renderPage();
-    await screen.findByTitle("변환 결과");
+    await waitForPreviewReady();
 
     await user.click(screen.getByRole("button", { name: "기록장에 저장" }));
     const dialog = await screen.findByRole("dialog", { name: "기록장에 저장" });
